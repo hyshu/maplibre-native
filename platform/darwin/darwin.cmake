@@ -76,6 +76,14 @@ target_include_directories(
         ${PROJECT_SOURCE_DIR}/platform/darwin/src ${PROJECT_SOURCE_DIR}/platform/macos/src
 )
 
+if(MLN_WITH_COMMAND_EXPORT)
+    target_sources(
+        mbgl-core
+        PRIVATE
+            ${PROJECT_SOURCE_DIR}/platform/default/src/mln/command_export/headless_backend.cpp
+    )
+endif()
+
 include(${PROJECT_SOURCE_DIR}/vendor/icu.cmake)
 
 set(CMAKE_OBJC_FLAGS "-fobjc-arc")
