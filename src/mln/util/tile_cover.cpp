@@ -6,146 +6,15 @@
 #include <mln/util/tile_cover.hpp>
 #include <mln/util/tile_cover_impl.hpp>
 
-#include <functional>
-#include <list>
+#include <algorithm>
+#include <cmath>
+#include <tuple>
 
 using namespace std::numbers;
 
 namespace mln {
 
-namespace {
-
-using ScanLine = const std::function<void(int32_t x0, int32_t x1, int32_t y)>;
-
-// Taken from polymaps src/Layer.js
-// https://github.com/simplegeo/polymaps/blob/master/src/Layer.js#L333-L383
-struct edge {
-    double x0 = 0, y0 = 0;
-    double x1 = 0, y1 = 0;
-    double dx = 0, dy = 0;
-
-    edge(Point<double> a, Point<double> b) {
-        if (a.y > b.y) std::swap(a, b);
-        x0 = a.x;
-        y0 = a.y;
-        x1 = b.x;
-        y1 = b.y;
-        dx = b.x - a.x;
-        dy = b.y - a.y;
-    }
-};
-
-// scan-line conversion
-void scanSpans(edge e0, edge e1, int32_t ymin, int32_t ymax, ScanLine& scanLine) {
-    const double y0 = ::fmax(ymin, std::floor(e1.y0));
-    const double y1 = ::fmin(ymax, std::ceil(e1.y1));
-
-    // sort edges by x-coordinate
-    if ((e0.x0 == e1.x0 && e0.y0 == e1.y0) ? (e0.x0 + e1.dy / e0.dy * e0.dx < e1.x1)
-                                           : (e0.x1 - e1.dy / e0.dy * e0.dx < e1.x0)) {
-        std::swap(e0, e1);
-    }
-
-    // scan lines!
-    const double m0 = e0.dx / e0.dy;
-    const double m1 = e1.dx / e1.dy;
-    const double d0 = e0.dx > 0; // use y + 1 to compute x0
-    const double d1 = e1.dx < 0; // use y + 1 to compute x1
-    // NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter,bugprone-float-loop-counter,cert-flp30-c)
-    for (double y = y0; y < y1; y++) {
-        double x0 = m0 * ::fmax(0, ::fmin(e0.dy, y + d0 - e0.y0)) + e0.x0;
-        double x1 = m1 * ::fmax(0, ::fmin(e1.dy, y + d1 - e1.y0)) + e1.x0;
-        scanLine(static_cast<int32_t>(std::floor(x1)), static_cast<int32_t>(std::ceil(x0)), static_cast<int32_t>(y));
-    }
-}
-
-// scan-line conversion
-void scanTriangle(const Point<double>& a,
-                  const Point<double>& b,
-                  const Point<double>& c,
-                  int32_t ymin,
-                  int32_t ymax,
-                  ScanLine& scanLine) {
-    edge ab = edge(a, b);
-    edge bc = edge(b, c);
-    edge ca = edge(c, a);
-
-    // sort edges by y-length
-    if (ab.dy > bc.dy) {
-        std::swap(ab, bc);
-    }
-    if (ab.dy > ca.dy) {
-        std::swap(ab, ca);
-    }
-    if (bc.dy > ca.dy) {
-        std::swap(bc, ca);
-    }
-
-    // scan span! scan span!
-    if (ab.dy) scanSpans(ca, ab, ymin, ymax, scanLine);
-    if (bc.dy) scanSpans(ca, bc, ymin, ymax, scanLine);
-}
-
-} // namespace
-
 namespace util {
-
-namespace {
-
-std::vector<UnwrappedTileID> tileCover(const Point<double>& tl,
-                                       const Point<double>& tr,
-                                       const Point<double>& br,
-                                       const Point<double>& bl,
-                                       const Point<double>& c,
-                                       uint8_t z) {
-    const int32_t tiles = 1 << z;
-
-    struct ID {
-        int32_t x, y;
-        double sqDist;
-    };
-
-    std::vector<ID> t;
-
-    // skip the first few allocations, assuming we usually end up with at least a few tiles
-    t.reserve(8);
-
-    auto scanLine = [&](int32_t x0, int32_t x1, int32_t y) {
-        int32_t x;
-        if (y >= 0 && y <= tiles) {
-            for (x = x0; x < x1; ++x) {
-                const auto dx = x + 0.5 - c.x;
-                const auto dy = y + 0.5 - c.y;
-                t.emplace_back(ID{.x = x, .y = y, .sqDist = dx * dx + dy * dy});
-            }
-        }
-    };
-
-    // Divide the screen up in two triangles and scan each of them:
-    // \---+
-    // | \ |
-    // +---\.
-    scanTriangle(tl, tr, br, 0, tiles, scanLine);
-    scanTriangle(br, bl, tl, 0, tiles, scanLine);
-
-    // Sort first by distance, then by x/y.
-    std::sort(t.begin(), t.end(), [](const ID& a, const ID& b) noexcept {
-        return std::tie(a.sqDist, a.x, a.y) < std::tie(b.sqDist, b.x, b.y);
-    });
-
-    // Erase duplicate tile IDs (they typically occur at the common side of both triangles).
-    t.erase(std::unique(t.begin(), t.end(), [](const ID& a, const ID& b) { return a.x == b.x && a.y == b.y; }),
-            t.end());
-
-    std::vector<UnwrappedTileID> result;
-    result.reserve(t.size());
-    for (const auto& id : t) {
-        result.emplace_back(z, id.x, id.y);
-    }
-    return result;
-}
-
-} // namespace
 
 int32_t coveringZoomLevel(double zoom, style::SourceType type, uint16_t size) noexcept {
     zoom += util::log2(util::tileSize_D / size);
@@ -320,13 +189,43 @@ std::vector<UnwrappedTileID> tileCover(const LatLngBounds& bounds_, uint8_t z) {
 
     const LatLngBounds bounds = LatLngBounds::hull({std::max(bounds_.south(), -util::LATITUDE_MAX), bounds_.west()},
                                                    {std::min(bounds_.north(), util::LATITUDE_MAX), bounds_.east()});
+    const auto northwest = Projection::project(bounds.northwest(), z);
+    const auto southeast = Projection::project(bounds.southeast(), z);
+    if (northwest.y == southeast.y) {
+        return {};
+    }
 
-    return tileCover(Projection::project(bounds.northwest(), z),
-                     Projection::project(bounds.northeast(), z),
-                     Projection::project(bounds.southeast(), z),
-                     Projection::project(bounds.southwest(), z),
-                     Projection::project(bounds.center(), z),
-                     z);
+    const auto center = Projection::project(bounds.center(), z);
+    const auto minX = static_cast<int32_t>(std::floor(northwest.x));
+    const auto maxX = static_cast<int32_t>(std::ceil(southeast.x));
+    const auto minY = static_cast<int32_t>(std::max(0.0, std::floor(northwest.y)));
+    const auto maxY = static_cast<int32_t>(std::min(static_cast<double>(1 << z), std::ceil(southeast.y)));
+
+    // The projected bounds are axis-aligned. Enumerate their tiles directly
+    // and keep the closest tile first, including for unwrapped longitudes.
+    struct TileDistance {
+        int32_t x;
+        int32_t y;
+        double distanceSquared;
+    };
+    std::vector<TileDistance> tiles;
+    for (auto y = minY; y < maxY; ++y) {
+        for (auto x = minX; x < maxX; ++x) {
+            const auto dx = x + 0.5 - center.x;
+            const auto dy = y + 0.5 - center.y;
+            tiles.push_back({x, y, dx * dx + dy * dy});
+        }
+    }
+    std::sort(tiles.begin(), tiles.end(), [](const auto& a, const auto& b) {
+        return std::tie(a.distanceSquared, a.x, a.y) < std::tie(b.distanceSquared, b.x, b.y);
+    });
+
+    std::vector<UnwrappedTileID> result;
+    result.reserve(tiles.size());
+    for (const auto& tile : tiles) {
+        result.emplace_back(z, tile.x, tile.y);
+    }
+    return result;
 }
 
 std::vector<UnwrappedTileID> tileCover(const Geometry<double>& geometry, uint8_t z) {
