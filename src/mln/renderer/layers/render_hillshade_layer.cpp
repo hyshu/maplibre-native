@@ -127,6 +127,9 @@ void RenderHillshadeLayer::updateRenderTargets(std::vector<RenderTargetPtr> targ
     for (const auto& target : activatedRenderTargets) {
         if (std::ranges::find(targets, target) == targets.end()) {
             changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(target, renderTargetOwner));
+#if !MLN_RENDER_BACKEND_COMMAND_EXPORT
+            if (target->hasBeenRendered()) target->removeLayerGroup(0);
+#endif
         }
     }
     for (const auto& target : targets) {
@@ -141,20 +144,6 @@ void RenderHillshadeLayer::removeRenderTargets(UniqueChangeRequestVec& changes) 
     updateRenderTargets({}, changes);
 }
 
-void RenderHillshadeLayer::releaseRenderedTargets(UniqueChangeRequestVec& changes) {
-    // A tile's prepare pass only has to run once per bucket: its texture then holds the slope data that the
-    // tile drawable samples. Stop the orchestrator from drawing it again every frame, and free the prepare
-    // drawable with its DEM texture. The bucket keeps the target alive for the texture.
-    std::erase_if(activatedRenderTargets, [&](const RenderTargetPtr& renderTarget) {
-        if (!renderTarget->hasBeenRendered()) {
-            return false;
-        }
-        activateRenderTarget(renderTarget, false, changes);
-        renderTarget->removeLayerGroup(0);
-        return true;
-    });
-}
-
 static const std::string HillshadePrepareShaderGroupName = "HillshadePrepareShader";
 static const std::string HillshadeShaderGroupName = "HillshadeShader";
 
@@ -165,8 +154,6 @@ void RenderHillshadeLayer::update(gfx::ShaderRegistry& shaders,
                                   [[maybe_unused]] const PaintParameters& paintParameters,
                                   [[maybe_unused]] const RenderTree& renderTree,
                                   UniqueChangeRequestVec& changes) {
-    releaseRenderedTargets(changes);
-
     if (!renderTiles || renderTiles->empty() || evaluatedProperties->renderPasses == 0) {
         removeAllDrawables();
         removeRenderTargets(changes);
@@ -321,7 +308,12 @@ void RenderHillshadeLayer::update(gfx::ShaderRegistry& shaders,
             bucket.renderTarget = std::move(renderTarget);
             bucket.renderTargetPrepared = true;
         }
-        if (std::ranges::find(targets, bucket.renderTarget) == targets.end()) {
+        // Exported frames must carry the prepare pass even if an earlier frame was skipped.
+        if (
+#if !MLN_RENDER_BACKEND_COMMAND_EXPORT
+            !bucket.renderTarget->hasBeenRendered() &&
+#endif
+            std::ranges::find(targets, bucket.renderTarget) == targets.end()) {
             targets.push_back(bucket.renderTarget);
         }
 

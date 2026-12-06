@@ -45,7 +45,6 @@ private:
 
     void updateRenderTargets(std::vector<RenderTargetPtr>, UniqueChangeRequestVec&);
     void removeRenderTargets(UniqueChangeRequestVec&);
-    void releaseRenderedTargets(UniqueChangeRequestVec&);
 
     // Paint properties
     style::HillshadePaintProperties::Unevaluated unevaluated;
