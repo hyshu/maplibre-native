@@ -21,6 +21,7 @@ struct PayloadLayout {
     size_t target = 0;
     size_t camera = 0;
     size_t fillExtrusionFeatures = 0;
+    size_t depthRange = 0;
     size_t size;
 
     explicit PayloadLayout(const CommandPayloadHeader& header) {
@@ -50,6 +51,10 @@ struct PayloadLayout {
         if (header.sections & CommandPayloadSections::FillExtrusionFeatures) {
             fillExtrusionFeatures = alignTo(cursor, 8);
             cursor = fillExtrusionFeatures + sizeof(CommandFillExtrusionFeatures);
+        }
+        if (header.sections & CommandPayloadSections::DepthRange) {
+            depthRange = alignTo(cursor, 4);
+            cursor = depthRange + sizeof(CommandDepthRange);
         }
         size = alignTo(cursor, 8);
     }
@@ -133,6 +138,11 @@ CommandPayloadView::CommandPayloadView(std::span<const uint8_t> arena, const Dra
         std::memcpy(&value, bytes.data() + layout.fillExtrusionFeatures, sizeof(value));
         payload.fillExtrusionFeatures = value;
     }
+    if (layout.depthRange) {
+        CommandDepthRange value;
+        std::memcpy(&value, bytes.data() + layout.depthRange, sizeof(value));
+        payload.depthRange = value;
+    }
     valid_ = true;
 }
 
@@ -144,6 +154,7 @@ void FrameData::setPayload(DrawCommand& command, const DrawCommandPayload& data)
     if (data.renderTarget) header.sections |= CommandPayloadSections::RenderTarget;
     if (data.cameraDistance) header.sections |= CommandPayloadSections::CameraDistance;
     if (data.fillExtrusionFeatures) header.sections |= CommandPayloadSections::FillExtrusionFeatures;
+    if (data.depthRange) header.sections |= CommandPayloadSections::DepthRange;
     if (header.drawableUBOSize == 0 && header.propsUBOSize == 0 && header.tilePropsUBOSize == 0 && header.sections == 0) {
         command.payloadOffset = 0;
         command.payloadSize = 0;
@@ -182,6 +193,7 @@ void FrameData::setPayload(DrawCommand& command, const DrawCommandPayload& data)
                     &*data.fillExtrusionFeatures,
                     sizeof(CommandFillExtrusionFeatures));
     }
+    if (data.depthRange) std::memcpy(destination + layout.depthRange, &*data.depthRange, sizeof(CommandDepthRange));
     command.payloadOffset = static_cast<uint32_t>(offset);
     command.payloadSize = static_cast<uint32_t>(layout.size);
 }

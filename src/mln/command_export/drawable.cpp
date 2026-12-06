@@ -562,10 +562,13 @@ void Drawable::draw(PaintParameters& parameters) const {
     // a missing color range remains zero and is selected from the props UBO
     // by the shader's data-driven mask.
     uint32_t extraFlags = 0;
+    DrawCommandPayload commandPayload;
     if (getEnableDepth()) {
         const auto depthMode = getIs3D() ? parameters.depthModeFor3D()
                                          : parameters.depthModeForSublayer(getSubLayerIndex(), getDepthType());
         if (depthMode.func != gfx::DepthFunctionType::Always) {
+            commandPayload.depthRange = CommandDepthRange{
+                depthMode.range.min, depthMode.range.max, parameters.depthModeFor3D().range.max};
             extraFlags |= DrawCommandFlags::DepthTest;
             if (depthMode.mask == gfx::DepthMaskType::ReadWrite) {
                 extraFlags |= DrawCommandFlags::DepthWrite;
@@ -1152,7 +1155,6 @@ void Drawable::draw(PaintParameters& parameters) const {
     const float cameraDistance = static_cast<float>(parameters.state.getCameraToCenterDistance());
     const uint32_t layerIndex = getCurrentLayerIndex();
 
-    DrawCommandPayload commandPayload;
     if (drawableUboData && drawableUboSize > 0) {
         commandPayload.drawableUBO = {static_cast<const uint8_t*>(drawableUboData), drawableUboSize};
     }

@@ -151,12 +151,13 @@ constexpr uint16_t Stencil = 1u << 1;
 constexpr uint16_t RenderTarget = 1u << 2;
 constexpr uint16_t CameraDistance = 1u << 3;
 constexpr uint16_t FillExtrusionFeatures = 1u << 4;
-constexpr uint16_t All = Texture | Stencil | RenderTarget | CameraDistance | FillExtrusionFeatures;
+constexpr uint16_t DepthRange = 1u << 5;
+constexpr uint16_t All = Texture | Stencil | RenderTarget | CameraDistance | FillExtrusionFeatures | DepthRange;
 } // namespace CommandPayloadSections
 
 /// Nonempty payloads start with this header and end on an eight-byte boundary.
 /// UBOs follow in drawable, evaluated, and tile order at four-byte boundaries.
-/// Optional texture, stencil, target, camera, and fill-extrusion feature
+/// Optional texture, stencil, target, camera, fill-extrusion feature, and depth
 /// sections follow in that order. Textures and fill-extrusion features align to
 /// eight bytes and other sections align to four bytes.
 struct CommandPayloadHeader {
@@ -185,6 +186,16 @@ struct CommandStencil {
     StencilModeType mode = StencilModeType::Disabled;
 };
 static_assert(sizeof(CommandStencil) == 8, "CommandStencil size must be stable for FFI");
+
+/// Normalized viewport depths applied after clipping. Custom 3D draws sharing
+/// the attachment use the interval from zero to far3D.
+struct CommandDepthRange {
+    float nearDepth;
+    float farDepth;
+    float far3D;
+    bool operator==(const CommandDepthRange&) const = default;
+};
+static_assert(sizeof(CommandDepthRange) == 12, "CommandDepthRange size must be stable for FFI");
 
 /// One polygon of a feature in a fill-extrusion segment.
 ///
@@ -274,6 +285,9 @@ COMMAND_EXPORT_ABI_OFFSET(CommandTexture, channels, 24);
 COMMAND_EXPORT_ABI_OFFSET(CommandTexture, filter, 28);
 COMMAND_EXPORT_ABI_OFFSET(CommandStencil, reference, 0);
 COMMAND_EXPORT_ABI_OFFSET(CommandStencil, mode, 4);
+COMMAND_EXPORT_ABI_OFFSET(CommandDepthRange, nearDepth, 0);
+COMMAND_EXPORT_ABI_OFFSET(CommandDepthRange, farDepth, 4);
+COMMAND_EXPORT_ABI_OFFSET(CommandDepthRange, far3D, 8);
 COMMAND_EXPORT_ABI_OFFSET(CommandRenderTarget, id, 0);
 COMMAND_EXPORT_ABI_OFFSET(CommandRenderTarget, width, 4);
 COMMAND_EXPORT_ABI_OFFSET(CommandRenderTarget, height, 8);
@@ -310,6 +324,7 @@ struct DrawCommandPayload {
     std::optional<CommandRenderTarget> renderTarget;
     std::optional<float> cameraDistance;
     std::optional<CommandFillExtrusionFeatures> fillExtrusionFeatures;
+    std::optional<CommandDepthRange> depthRange;
 };
 
 /// Validates a command's payload bounds and exposes its borrowed UBO spans.
