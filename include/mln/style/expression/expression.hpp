@@ -109,7 +109,6 @@ public:
 template <typename T>
 class Result : private variant<EvaluationError, T> {
 public:
-    using variant<EvaluationError, T>::variant;
     using Value = T;
     using Variant = variant<EvaluationError, T>;
 
