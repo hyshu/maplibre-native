@@ -581,9 +581,9 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
                 entry.second->updateFadingTiles();
             }
         } else {
-            // Keep scheduling placement for newly added layers and for layers
-            // awaiting removal. An empty index has no placement work to defer.
-            if (!crossTileSymbolIndex.empty()) {
+            // Preserve follow-up frames during zoom and camera transitions.
+            // Indexed layers still need placement even while awaiting removal.
+            if (zoomChanged || transformState.isChanging() || !crossTileSymbolIndex.empty()) {
                 placementController.setPlacementStale();
             }
             if (placedSymbolDataCollected) {
