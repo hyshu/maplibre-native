@@ -581,7 +581,11 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
                 entry.second->updateFadingTiles();
             }
         } else {
-            placementController.setPlacementStale();
+            // Keep scheduling placement for newly added layers and for layers
+            // awaiting removal. An empty index has no placement work to defer.
+            if (!crossTileSymbolIndex.empty()) {
+                placementController.setPlacementStale();
+            }
             if (placedSymbolDataCollected) {
                 placementController.getPlacement()->refreshPlacedSymbolData(layersNeedPlacement,
                                                                             updateParameters->transformState);

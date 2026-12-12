@@ -75,6 +75,9 @@ public:
     AddLayerResult addLayer(const RenderLayer& layer, float lng);
     void pruneUnusedLayers(const std::set<std::string>&);
 
+    // Layers remain indexed until a placement commits their removal.
+    bool empty() const { return layerIndexes.empty(); }
+
     void reset();
 
     const std::thread::id renderThreadID = std::this_thread::get_id();
