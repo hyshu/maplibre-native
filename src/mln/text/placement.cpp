@@ -1379,6 +1379,44 @@ const std::vector<PlacedSymbolData>& Placement::getPlacedSymbolsData() const {
     return placedSymbolsData_;
 }
 
+// Export road vertices around the anchor. Collision circles can cover only a
+// fraction of the label and their spacing changes with collision padding.
+static void projectTextLine(std::vector<Point<float>>& path,
+                            const PlacedSymbol& text,
+                            const CollisionIndex& projection,
+                            const mat4& matrix,
+                            Point<float> anchor,
+                            float width) {
+    if (text.line.size() < 2 || text.segment >= text.line.size() - 1) return;
+
+    // Bound the exported span on long roads while allowing for font differences.
+    const float limit = std::max(width, 256.0f);
+    path.clear();
+    const auto appendSide = [&](int index, int step) {
+        auto previous = anchor;
+        float remaining = limit;
+        while (index >= 0 && static_cast<size_t>(index) < text.line.size()) {
+            auto point = projection.projectPoint(matrix, convertPoint<float>(text.line[index]));
+            index += step;
+            const auto delta = point - previous;
+            const float distance = std::hypot(delta.x, delta.y);
+            if (!std::isfinite(distance)) break;
+            if (distance < 0.01f) continue;
+            if (distance >= remaining) {
+                path.push_back(previous + delta * (remaining / distance));
+                break;
+            }
+            path.push_back(point);
+            previous = point;
+            remaining -= distance;
+        }
+    };
+    appendSide(static_cast<int>(text.segment), -1);
+    std::reverse(path.begin(), path.end());
+    path.push_back(anchor);
+    appendSide(static_cast<int>(text.segment + 1), 1);
+}
+
 void Placement::newSymbolPlaced(const SymbolInstance& symbol,
                                 const PlacementContext& ctx,
                                 const JointPlacement& placement,
@@ -1665,8 +1703,15 @@ void Placement::newSymbolPlaced(const SymbolInstance& symbol,
             }
         }
     };
-    if (placement.text && textAlongLine && textGeometry.path.size() < 2) {
-        exportSourceLineGeometry(textGeometry, false);
+    if (placement.text && textAlongLine) {
+        if (textGeometry.path.size() < 2) exportSourceLineGeometry(textGeometry, false);
+        auto index = vertical ? symbol.getPlacedVerticalTextIndex() : symbol.getDefaultHorizontalPlacedTextIndex();
+        if (!index && vertical) index = symbol.getDefaultHorizontalPlacedTextIndex();
+        const auto& texts = ctx.getBucket().text.placedSymbols;
+        if (index && *index < texts.size()) {
+            projectTextLine(textGeometry.path, texts[*index], collisionIndex,
+                            ctx.getRenderTile().matrix, anchorPoint, textVisual.width);
+        }
     }
     if (placement.icon && iconAlongLine) {
         exportSourceLineGeometry(iconGeometry, true);
@@ -2109,8 +2154,12 @@ void Placement::refreshPlacedSymbolData(const RenderLayerReferences& layers, con
             geometry.angle = std::atan2(last.y - first.y, last.x - first.x);
             if (retainPath) geometry.path = std::move(projectedPath);
         };
-        if (data.textPlaced && textAlongLine && textGeometry.path.size() < 2) {
-            exportSourceLineGeometry(textGeometry, false);
+        if (data.textPlaced && textAlongLine) {
+            if (textGeometry.path.size() < 2) exportSourceLineGeometry(textGeometry, false);
+            if (placedText) {
+                projectTextLine(textGeometry.path, *placedText, projection,
+                                ctx.getRenderTile().matrix, anchorPoint, textVisual.width);
+            }
         }
         if (data.iconPlaced && iconAlongLine) {
             exportSourceLineGeometry(iconGeometry, true);
